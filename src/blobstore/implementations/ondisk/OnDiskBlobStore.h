@@ -12,7 +12,6 @@
 
 namespace blobstore {
 namespace ondisk {
-class OnDiskBlob;
 
 class OnDiskBlobStore: public BlobStore {
 public:
