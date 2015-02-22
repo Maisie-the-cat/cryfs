@@ -1,6 +1,7 @@
 #include "testutils/DataTreeGrowingTest.h"
 
 #include "../../../../testutils/DataBlockFixture.h"
+#include <messmer/cpp-utils/pointer.h>
 
 using ::testing::WithParamInterface;
 using ::testing::Values;
