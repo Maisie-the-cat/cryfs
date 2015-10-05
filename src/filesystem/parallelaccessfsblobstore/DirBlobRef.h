@@ -2,14 +2,14 @@
 #define CRYFS_FILESYSTEM_PARALLELACCESSFSBLOBSTORE_DIRBLOBREF_H
 
 #include "FsBlobRef.h"
-#include "../fsblobstore/DirBlob.h"
+#include "../cachingfsblobstore/DirBlobRef.h"
 
 namespace cryfs {
 namespace parallelaccessfsblobstore {
 
 class DirBlobRef: public FsBlobRef {
 public:
-    DirBlobRef(fsblobstore::DirBlob *base): _base(base) {}
+    DirBlobRef(cachingfsblobstore::DirBlobRef *base): _base(base) {}
 
     using Entry = fsblobstore::DirBlob::Entry;
 
@@ -71,7 +71,7 @@ public:
     }
 
 private:
-    fsblobstore::DirBlob *_base;
+    cachingfsblobstore::DirBlobRef *_base;
 };
 
 }

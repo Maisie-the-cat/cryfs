@@ -2,14 +2,14 @@
 #define CRYFS_FILESYSTEM_PARALLELACCESSFSBLOBSTORE_FILEBLOBREF_H
 
 #include "FsBlobRef.h"
-#include "../fsblobstore/FileBlob.h"
+#include "../cachingfsblobstore/FileBlobRef.h"
 
 namespace cryfs {
 namespace parallelaccessfsblobstore {
 
 class FileBlobRef: public FsBlobRef {
 public:
-    FileBlobRef(fsblobstore::FileBlob *base) : _base(base) {}
+    FileBlobRef(cachingfsblobstore::FileBlobRef *base) : _base(base) {}
 
     void resize(off_t size) {
         return _base->resize(size);
@@ -40,7 +40,7 @@ public:
     }
 
 private:
-    fsblobstore::FileBlob *_base;
+    cachingfsblobstore::FileBlobRef *_base;
 };
 
 }
