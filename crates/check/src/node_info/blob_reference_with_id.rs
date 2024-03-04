@@ -30,7 +30,7 @@ impl Display for BlobReferenceWithId {
 
 impl Debug for BlobReferenceWithId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ReferencingBlobInfo({self})")
+        write!(f, "BlobReferenceWithId({self})")
     }
 }
 
