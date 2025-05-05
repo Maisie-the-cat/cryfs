@@ -14,8 +14,6 @@ use cryfs_rustfs::AbsolutePath;
 use cryfs_rustfs::AtimeUpdateBehavior;
 use cryfs_rustfs::PathComponent;
 
-// TODO Add fgetattr tests. Probably need to change the driver to have a create_file method that's different from create_and_open_file (i.e. it closes the file after creating it and returns an inode, while create_and_open_file returns a file handle).
-
 #[apply(all_fixtures)]
 #[apply(all_atime_behaviors)]
 #[rstest]
