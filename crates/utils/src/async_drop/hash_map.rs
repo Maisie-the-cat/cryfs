@@ -1,6 +1,8 @@
 use anyhow::Result;
 use async_trait::async_trait;
 use std::collections::HashMap;
+use std::collections::hash_map::Drain;
+use std::collections::hash_map::Entry;
 use std::fmt::Debug;
 use std::hash::Hash;
 
@@ -46,6 +48,18 @@ where
 
     pub fn get(&self, key: &K) -> Option<&AsyncDropGuard<V>> {
         self.map.get(key)
+    }
+
+    pub fn entry(&mut self, key: K) -> Entry<'_, K, AsyncDropGuard<V>> {
+        self.map.entry(key)
+    }
+
+    pub fn drain(&mut self) -> Drain<'_, K, AsyncDropGuard<V>> {
+        self.map.drain()
+    }
+
+    pub fn contains_key(&self, key: &K) -> bool {
+        self.map.contains_key(key)
     }
 }
 

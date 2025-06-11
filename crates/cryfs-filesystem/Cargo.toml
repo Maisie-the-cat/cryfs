@@ -37,6 +37,7 @@ serde_json.workspace = true
 serde_with = { workspace = true, features = ["hex"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
+tokio-condvar.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

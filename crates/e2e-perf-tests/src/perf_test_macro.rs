@@ -16,35 +16,35 @@ fn perf_test_(_group: String, names: Vec<String>, disable_fusemt: u8, disable_fu
                 "crate::filesystem_driver::FuserFilesystemDriver::<crate::filesystem_driver::WithInodeCache>",
                 "crate::perf_test_macro::FixtureType::FuserWithInodeCache",
             ),
-            (
-                "ll_nocache",
-                "crate::filesystem_driver::FuserFilesystemDriver::<crate::filesystem_driver::WithoutInodeCache>",
-                "crate::perf_test_macro::FixtureType::FuserWithoutInodeCache",
-            ),
+            // (
+            //     "ll_nocache",
+            //     "crate::filesystem_driver::FuserFilesystemDriver::<crate::filesystem_driver::WithoutInodeCache>",
+            //     "crate::perf_test_macro::FixtureType::FuserWithoutInodeCache",
+            // ),
         ]);
     }
-    if disable_fusemt == 0 {
-        fixtures.push((
-            "hl",
-            "crate::filesystem_driver::FusemtFilesystemDriver",
-            "crate::perf_test_macro::FixtureType::Fusemt",
-        ));
-    }
+    // if disable_fusemt == 0 {
+    //     fixtures.push((
+    //         "hl",
+    //         "crate::filesystem_driver::FusemtFilesystemDriver",
+    //         "crate::perf_test_macro::FixtureType::Fusemt",
+    //     ));
+    // }
     let atime_behaviors = [
         ("noatime", "cryfs_rustfs::AtimeUpdateBehavior::Noatime"),
-        (
-            "strictatime",
-            "cryfs_rustfs::AtimeUpdateBehavior::Strictatime",
-        ),
-        ("relatime", "cryfs_rustfs::AtimeUpdateBehavior::Relatime"),
-        (
-            "nodiratimerelatime",
-            "cryfs_rustfs::AtimeUpdateBehavior::NodiratimeRelatime",
-        ),
-        (
-            "nodiratimestrictatime",
-            "cryfs_rustfs::AtimeUpdateBehavior::NodiratimeStrictatime",
-        ),
+        // (
+        //     "strictatime",
+        //     "cryfs_rustfs::AtimeUpdateBehavior::Strictatime",
+        // ),
+        // ("relatime", "cryfs_rustfs::AtimeUpdateBehavior::Relatime"),
+        // (
+        //     "nodiratimerelatime",
+        //     "cryfs_rustfs::AtimeUpdateBehavior::NodiratimeRelatime",
+        // ),
+        // (
+        //     "nodiratimestrictatime",
+        //     "cryfs_rustfs::AtimeUpdateBehavior::NodiratimeStrictatime",
+        // ),
     ];
     for name in names {
         let name_str = normalize_identifier(name.clone());

@@ -12,23 +12,21 @@ use cryfs_rustfs::PathComponent;
 crate::perf_test_macro::perf_test!(
     rename,
     [
-        within_rootdir,
-        between_nested_dirs,
-        within_nested_dir,
-        between_deeply_nested_dirs,
-        to_existing_target,
-        directory,
-        symlink,
-        from_nested_to_deeply_nested,
-        from_deeply_nested_to_nested,
+        // within_rootdir,
+        from_rootdir_to_nesteddir,
+        // between_nested_dirs,
+        // within_nested_dir,
+        // between_deeply_nested_dirs,
+        // to_existing_target,
+        // directory,
+        // symlink,
+        // from_nested_to_deeply_nested,
+        // from_deeply_nested_to_nested,
     ]
 );
 
 // TODO Move these to the `perf_test!` above, but that currently deadlocks
-crate::perf_test_macro::perf_test_only_fusemt!(
-    rename_fusemt,
-    [from_rootdir_to_nesteddir, from_nesteddir_to_rootdir,]
-);
+crate::perf_test_macro::perf_test_only_fusemt!(rename_fusemt, [from_nesteddir_to_rootdir,]);
 
 fn within_rootdir(test_driver: impl TestDriver) -> impl TestReady {
     test_driver

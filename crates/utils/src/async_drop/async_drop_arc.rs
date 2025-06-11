@@ -25,6 +25,23 @@ impl<T: AsyncDrop + Debug + Sync + Send> AsyncDropArc<T> {
             v: this.v.as_ref().map(Arc::clone),
         })
     }
+
+    pub fn strong_count(this: &Self) -> usize {
+        Arc::strong_count(this.v.as_ref().expect("Already destructed"))
+    }
+
+    pub fn try_unwrap(
+        this: AsyncDropGuard<Self>,
+    ) -> Result<AsyncDropGuard<T>, AsyncDropGuard<Self>> {
+        if let Some(v) = this.unsafe_into_inner_dont_drop().v {
+            match Arc::try_unwrap(v) {
+                Ok(v) => Ok(v),
+                Err(v) => Err(AsyncDropGuard::new(AsyncDropArc { v: Some(v) })),
+            }
+        } else {
+            Err(AsyncDropGuard::new(AsyncDropArc { v: None }))
+        }
+    }
 }
 
 #[async_trait]
