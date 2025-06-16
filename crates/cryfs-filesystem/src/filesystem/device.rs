@@ -61,7 +61,10 @@ where
         atime_update_behavior: AtimeUpdateBehavior,
     ) -> Result<AsyncDropGuard<Self>> {
         let mut fsblobstore = FsBlobStore::new(blobstore);
-        match fsblobstore.create_root_dir_blob(&root_blob_id).await {
+        match fsblobstore
+            .create_root_dir_blob_deprecated(&root_blob_id)
+            .await
+        {
             Ok(()) => Ok(AsyncDropGuard::new(Self {
                 blobstore: AsyncDropArc::new(fsblobstore),
                 root_blob_id,

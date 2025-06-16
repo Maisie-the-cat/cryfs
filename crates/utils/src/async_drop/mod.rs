@@ -20,3 +20,9 @@ pub use with::with_async_drop;
 
 mod flatten;
 pub use flatten::flatten_async_drop;
+
+mod tokio_once_cell;
+pub use tokio_once_cell::AsyncDropTokioOnceCell;
+
+mod option;
+pub use option::AsyncDropOption;

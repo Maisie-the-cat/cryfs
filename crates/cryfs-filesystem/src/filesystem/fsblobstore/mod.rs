@@ -36,7 +36,22 @@ where
         AsyncDropGuard::new(Self { blobstore })
     }
 
-    pub async fn create_root_dir_blob(&self, root_blob_id: &BlobId) -> Result<()> {
+    // TODO Re-introduce this function to ConcurrentFsBlobStore, make call sites use it there, and delete it here.
+    pub async fn create_root_dir_blob_deprecated<'a>(
+        &'a self,
+        root_blob_id: &BlobId,
+    ) -> Result<()> {
+        self.create_root_dir_blob(root_blob_id)
+            .await?
+            .async_drop()
+            .await?;
+        Ok(())
+    }
+
+    pub async fn create_root_dir_blob<'a>(
+        &'a self,
+        root_blob_id: &BlobId,
+    ) -> Result<AsyncDropGuard<FsBlob<'a, B>>> {
         DirBlob::create_root_dir_blob(&*self.blobstore, root_blob_id).await
     }
 

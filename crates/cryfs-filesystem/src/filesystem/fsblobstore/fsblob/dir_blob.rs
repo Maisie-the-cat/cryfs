@@ -6,7 +6,10 @@ use std::time::SystemTime;
 
 use super::base_blob::BaseBlob;
 use super::layout::BlobType;
-use crate::utils::fs_types::{Gid, Mode, Uid};
+use crate::{
+    filesystem::fsblobstore::FsBlob,
+    utils::fs_types::{Gid, Mode, Uid},
+};
 use cryfs_blobstore::{Blob, BlobId, BlobStore};
 use cryfs_blockstore::BlockId;
 use cryfs_rustfs::{AtimeUpdateBehavior, FsError, FsResult, PathComponent, PathComponentBuf};
@@ -58,7 +61,13 @@ where
         }))
     }
 
-    pub async fn create_root_dir_blob(blobstore: &'a B, root_blob_id: &BlobId) -> Result<()> {
+    pub async fn create_root_dir_blob(
+        blobstore: &'a B,
+        root_blob_id: &BlobId,
+    ) -> Result<AsyncDropGuard<FsBlob<'a, B>>>
+    where
+        B: 'static,
+    {
         let mut blob = BaseBlob::try_create_with_id(
             root_blob_id,
             blobstore,
@@ -69,7 +78,13 @@ where
         .await?
         .ok_or_else(|| anyhow!("Root blob {:?} already exists", root_blob_id))?;
         blob.flush().await?; // Don't cache, but directly write the root blob (this causes it to fail early if the base directory is not accessible)
-        Ok(())
+        let blob = FsBlob::parse(blob).await?;
+        assert_eq!(
+            blob.blob_type(),
+            BlobType::Dir,
+            "We just created it as a dir blob"
+        );
+        Ok(blob)
     }
 
     // TODO DoubleEndedIterator + FusedIterator

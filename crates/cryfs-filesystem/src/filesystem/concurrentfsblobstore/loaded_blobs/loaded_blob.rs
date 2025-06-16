@@ -1,3 +1,4 @@
+use anyhow::Context as _;
 use async_trait::async_trait;
 use cryfs_rustfs::{FsError, FsResult};
 use futures::{
@@ -6,14 +7,18 @@ use futures::{
 };
 use std::fmt::Debug;
 use std::sync::Arc;
+use tokio::sync::OnceCell;
 use tokio_condvar::Condvar;
 
 use cryfs_blobstore::BlobStore;
-use cryfs_utils::async_drop::{AsyncDrop, AsyncDropArc, AsyncDropGuard};
-
-use crate::filesystem::{
-    concurrentfsblobstore::loaded_blobs::cloneable_arc::CloneableAsyncDropArc, fsblobstore::FsBlob,
+use cryfs_utils::{
+    async_drop::{
+        AsyncDrop, AsyncDropArc, AsyncDropGuard, AsyncDropOption, AsyncDropTokioOnceCell,
+    },
+    with_async_drop_2,
 };
+
+use crate::filesystem::fsblobstore::FsBlob;
 
 #[derive(Debug)]
 pub struct LoadedBlob<'a, B>
@@ -29,61 +34,118 @@ where
     B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
     for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
 {
-    /// Creates a new [LoadedBlob] and immediately returns a first arc clone of the blob to be used by the calling task
-    pub fn new_loaded(
-        blob: AsyncDropGuard<FsBlob<'a, B>>,
-    ) -> (
-        AsyncDropGuard<Self>,
-        AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>,
-    ) {
-        let blob = AsyncDropArc::new(blob);
-        let blob_clone = AsyncDropArc::clone(&blob);
-        let this = AsyncDropGuard::new(Self {
-            blob: LoadedBlobImpl::Loaded { blob },
-        });
-        (this, blob_clone)
-    }
+    // /// Creates a new [LoadedBlob] and immediately returns a first arc clone of the blob to be used by the calling task
+    // pub fn new_loaded(
+    //     blob: AsyncDropGuard<FsBlob<'a, B>>,
+    // ) -> (
+    //     AsyncDropGuard<Self>,
+    //     AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>,
+    // ) {
+    //     let blob = AsyncDropArc::new(blob);
+    //     let blob_clone = AsyncDropArc::clone(&blob);
+    //     let this = AsyncDropGuard::new(Self {
+    //         blob: LoadedBlobImpl::Loaded { blob },
+    //     });
+    //     (this, blob_clone)
+    // }
 
-    pub fn new_loading(
-        loading_blob: BoxFuture<'a, Result<CloneableAsyncDropArc<FsBlob<'a, B>>, Arc<FsError>>>,
-    ) -> AsyncDropGuard<Self> {
-        let shared = loading_blob.shared();
+    /// Create a new blob in the "loading" state.
+    #[must_use]
+    pub fn new_loading() -> AsyncDropGuard<Self> {
         AsyncDropGuard::new(Self {
-            blob: LoadedBlobImpl::Loading {
-                blob: loading_blob.shared(),
+            blob: LoadedBlobImpl::LoadingOrLoaded {
+                blob: AsyncDropTokioOnceCell::new(),
             },
         })
     }
 
-    // pub fn blob_arc_clone(&self) -> Option<AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>> {
-    //     match &self.blob {
-    //         LoadedBlobImpl::Loaded { blob } => Some(AsyncDropArc::clone(blob)),
-    //         LoadedBlobImpl::LoadedAndWaitingForRemoval { .. } => {
-    //             // The blob is loaded and another task is waiting to remove it.
-    //             // Let's return the blob as nonexisting
-    //             None
-    //         }
-    //         LoadedBlobImpl::RemovalInProgress { .. } => {
-    //             // The blob is being removed. Let's return it as nonexisting
-    //             None
-    //         }
-    //     }
-    // }
+    /// If the blob is in the LoadingOrLoaded state, this will return a future for the blob.
+    /// Awaiting the future will wait for the blob to be fully loaded if it isn't yet.
+    /// If the other task loading the blob failed for some reason, this will re-trigger loading
+    /// with the given loading_fn.
+    /// If the blob is in the LoadedAndWaitingForRemoval or RemovalInProgress state, this will return None.
+    #[must_use]
+    pub fn get_loaded_or_try_loading<'s, LFn, F, E>(
+        &'s self,
+        loading_fn: LFn,
+    ) -> Option<
+        impl Future<Output = Result<AsyncDropGuard<AsyncDropOption<AsyncDropArc<FsBlob<'a, B>>>>, E>>
+        + use<'a, 's, LFn, F, B, E>,
+    >
+    where
+        LFn: FnOnce() -> F,
+        F: Future<Output = Result<AsyncDropGuard<AsyncDropOption<FsBlob<'a, B>>>, E>> + Send,
+    {
+        match &self.blob {
+            LoadedBlobImpl::LoadingOrLoaded { blob } => {
+                Some(async move { Self::_get_loaded_or_try_loading(blob, loading_fn).await })
+            }
+            LoadedBlobImpl::LoadedAndWaitingForRemoval { .. } => {
+                // The blob is loaded and another task is waiting to remove it.
+                // Let's return the blob as nonexisting
+                None
+            }
+            LoadedBlobImpl::RemovalInProgress { .. } => {
+                // The blob is being removed. Let's return it as nonexisting
+                None
+            }
+        }
+    }
 
-    // pub fn can_be_pruned(&self) -> bool {
-    //     match &self.blob {
-    //         LoadedBlobImpl::Loaded { blob } => {
-    //             // If the strong count is 1, then there is no task holding a handle to the blob, only the entry in the map itself. We can remove it.
-    //             AsyncDropArc::strong_count(blob) == 1
-    //         }
-    //         LoadedBlobImpl::LoadedAndWaitingForRemoval { .. }
-    //         | LoadedBlobImpl::RemovalInProgress { .. } => {
-    //             // If the blob is being removed, then we can't remove it yet
-    //             // The removal task will eventually remove it.
-    //             false
-    //         }
-    //     }
-    // }
+    #[must_use]
+    async fn _get_loaded_or_try_loading<'b, LFn, F, E>(
+        blob: &AsyncDropTokioOnceCell<AsyncDropOption<AsyncDropArc<FsBlob<'b, B>>>>,
+        loading_fn: LFn,
+    ) -> Result<AsyncDropGuard<AsyncDropOption<AsyncDropArc<FsBlob<'b, B>>>>, E>
+    where
+        LFn: FnOnce() -> F,
+        F: Future<Output = Result<AsyncDropGuard<AsyncDropOption<FsBlob<'b, B>>>, E>> + Send,
+    {
+        let loaded = blob
+            .get_or_try_init(async move || {
+                let blob = loading_fn().await?;
+                Ok(AsyncDropOption::map(blob, AsyncDropArc::new))
+            })
+            .await?;
+        let result = Ok(AsyncDropOption::new(
+            loaded.as_ref().map(AsyncDropArc::clone),
+        ));
+        result
+    }
+
+    pub fn can_be_pruned(&mut self) -> bool {
+        // We're taking a `&mut self` reference to make sure that nobody else has a handle to the `AsyncDropTokioOnceCell`,
+        // i.e. nobody is initializing it at the moment.
+        match &mut self.blob {
+            LoadedBlobImpl::LoadingOrLoaded { blob } => {
+                match blob.get() {
+                    Some(blob) => {
+                        match blob.as_ref() {
+                            Some(blob) => {
+                                // If the strong count is 1, then there is no task holding a handle to the blob, only the entry in the map itself.
+                                AsyncDropArc::strong_count(blob) == 1
+                            }
+                            None => {
+                                panic!("Blob was loaded as None"); // TODO What should we do here?
+                            }
+                        }
+                    }
+                    _ => {
+                        panic!(
+                            "Blob is not loaded and nobody is loading it at the moment. This should never happen."
+                        );
+                    }
+                }
+            }
+            LoadedBlobImpl::LoadedAndWaitingForRemoval { .. }
+            | LoadedBlobImpl::RemovalInProgress { .. } => {
+                // If the blob is being removed, then we can't remove it yet
+                // The removal task will eventually remove it.
+                // TODO Is this the right behavior? Or should we panic here?
+                false
+            }
+        }
+    }
 
     // pub fn arc_try_unwrap_blob(
     //     this: AsyncDropGuard<Self>,
@@ -114,15 +176,7 @@ where
 
     async fn async_drop_impl(&mut self) -> FsResult<()> {
         match &mut self.blob {
-            LoadedBlobImpl::Loading { blob } => {
-                // The blob is being loaded, but not yet available
-                // We need to wait for the loading task to finish
-                let blob = blob.await?;
-                self.blob = LoadedBlobImpl::Loaded {
-                    blob: AsyncDropGuard::new(blob),
-                };
-            }
-            LoadedBlobImpl::Loaded { blob } => {
+            LoadedBlobImpl::LoadingOrLoaded { blob } => {
                 blob.async_drop().await?;
             }
             LoadedBlobImpl::LoadedAndWaitingForRemoval { blob, .. } => {
@@ -139,23 +193,19 @@ where
     B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
     for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
 {
-    /// Blob is currently being loaded.
-    Loading {
-        /// The blob is being loaded, but not yet available
-        // TODO No Box<dyn>
-        blob: Shared<BoxFuture<'a, Result<CloneableAsyncDropArc<FsBlob<'a, B>>, Arc<FsError>>>>,
-    },
-
     /// Blob is loaded and some task has a handle to it, nothing special.
-    Loaded {
-        blob: AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>,
+    LoadingOrLoaded {
+        // TODO Do we need the double Arc?
+        // TODO futures::Shared might be better than tokio::OnceCell since if the first initialization task gets cancelled, it keeps driving the first initialization attempt from the new task instead of starting a new one.
+        //      This means if the first attempt was to create it and the second to load it, it would still complete the creation.
+        blob: AsyncDropGuard<AsyncDropTokioOnceCell<AsyncDropOption<AsyncDropArc<FsBlob<'a, B>>>>>,
     },
 
     /// Blob is loaded and some task has a handle to it, and another task is currently waiting to remove it.
     /// "Remove" in this case means remove the blob from the underlying store, not just unload it.
     /// Any new tasks wanting to re-create the blob need to wait until removal is complete.
     LoadedAndWaitingForRemoval {
-        blob: AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>,
+        blob: AsyncDropGuard<AsyncDropTokioOnceCell<AsyncDropOption<AsyncDropArc<FsBlob<'a, B>>>>>,
 
         /// The other task is waiting for this condvar before proceeding with the removal
         removal_start_condvar: Condvar,
@@ -180,9 +230,8 @@ where
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LoadedBlobImpl::Loading { .. } => f.debug_struct("LoadedBlobImpl::Loading").finish(),
-            LoadedBlobImpl::Loaded { blob } => f
-                .debug_struct("LoadedBlobImpl::Loaded")
+            LoadedBlobImpl::LoadingOrLoaded { blob } => f
+                .debug_struct("LoadedBlobImpl::LoadingOrLoaded")
                 .field("blob", blob)
                 .finish(),
             LoadedBlobImpl::LoadedAndWaitingForRemoval { blob, .. } => f

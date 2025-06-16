@@ -56,12 +56,13 @@ where
 {
     type Error = anyhow::Error;
     async fn async_drop_impl(&mut self) -> Result<()> {
-        self.store
-            .unload(std::mem::replace(
-                &mut self.blob,
-                AsyncDropGuard::new_invalid(),
-            ))
-            .await?;
-        Ok(())
+        todo!()
+        // self.store
+        //     .unload(std::mem::replace(
+        //         &mut self.blob,
+        //         AsyncDropGuard::new_invalid(),
+        //     ))
+        //     .await?;
+        // Ok(())
     }
 }
