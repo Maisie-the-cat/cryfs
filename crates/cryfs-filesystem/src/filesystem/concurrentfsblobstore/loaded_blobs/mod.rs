@@ -1,27 +1,19 @@
-use anyhow::{Result, anyhow};
 use async_trait::async_trait;
-use futures::FutureExt as _;
-use std::collections::{HashMap, hash_map::Entry};
-use std::fmt::Debug;
+use futures::join;
+use futures::{FutureExt, future::BoxFuture};
 use std::sync::Mutex;
-
-use cryfs_blobstore::{BlobId, BlobStore};
-use cryfs_rustfs::{FsError, FsResult};
-use cryfs_utils::async_drop::{
-    AsyncDrop, AsyncDropArc, AsyncDropGuard, AsyncDropHashMap, AsyncDropOption,
-    AsyncDropTokioOnceCell,
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    fmt::Debug,
 };
-use futures::future::BoxFuture;
+use tokio::task::JoinHandle;
 
 use crate::filesystem::fsblobstore::FsBlob;
-
-mod loaded_blob;
-use loaded_blob::LoadedBlob;
-
-// TODO Could this implementaton be replaced by using the [lockable] crate? Maybe if [lockable] offers a way to get a "handle" to a locked value
-//      without actually locking it? And that handle means the value is kept in the [lockable] map and the handle can be used to lock when needed.
-//      Then we could store that handle in a [ConcurrentFsBlob]. The downside might be that we don't get RWLock like behavior, [lockable] currently
-//      only supports fully locking a key. But we could probably add RwLock support to [lockable] if needed.
+use cryfs_blobstore::{BlobId, BlobStore};
+use cryfs_utils::{
+    async_drop::{AsyncDrop, AsyncDropArc, AsyncDropGuard, AsyncDropHashMap},
+    stream::for_each_unordered,
+};
 
 #[derive(Debug)]
 pub struct LoadedBlobs<'a, B>
@@ -30,7 +22,7 @@ where
     for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
 {
     // TODO Here (and in other places using BlockId or BlobId as hash map/set key), use a faster hash function, e.g. just take the first 8 bytes of the id. Ids are already random.
-    loaded_blobs: Mutex<AsyncDropGuard<AsyncDropHashMap<BlobId, AsyncDropArc<LoadedBlob<'a, B>>>>>,
+    blobs: Mutex<HashMap<BlobId, BlobState<'a, B>>>,
 }
 
 impl<'a, B> LoadedBlobs<'a, B>
@@ -40,101 +32,60 @@ where
 {
     pub fn new() -> AsyncDropGuard<Self> {
         AsyncDropGuard::new(Self {
-            loaded_blobs: Mutex::new(AsyncDropHashMap::new()),
+            blobs: Mutex::new(HashMap::new()),
         })
     }
 
-    pub async fn try_insert_loading<F>(
+    pub fn try_insert<F>(
         &self,
         blob_id: BlobId,
-        loading_fn: impl FnOnce() -> F + Send,
-    ) -> Result<()>
+        loading_fn: impl FnOnce() -> F + Send + 'a,
+    ) -> Result<(), anyhow::Error>
     where
-        F: Future<Output = Result<AsyncDropGuard<AsyncDropOption<FsBlob<'a, B>>>>> + Send,
+        F: futures::Future<Output = anyhow::Result<AsyncDropGuard<FsBlob<'a, B>>>> + Send + 'static,
     {
-        let new_blob = {
-            let mut loaded_blobs = self.loaded_blobs.lock().unwrap();
-            match loaded_blobs.entry(blob_id) {
-                Entry::Occupied(_) => {
-                    return Err(anyhow!("Blob with id {} is already loaded", blob_id));
-                }
-                Entry::Vacant(entry) => {
-                    let new_blob = AsyncDropArc::new(LoadedBlob::new_loading());
-                    entry.insert(AsyncDropArc::clone(&new_blob));
-                    new_blob
-                }
+        let mut blobs = self.blobs.lock().unwrap();
+        match blobs.entry(blob_id) {
+            Entry::Occupied(_) => Err(anyhow::anyhow!(
+                "Blob with id {} is already loaded",
+                blob_id
+            )),
+            Entry::Vacant(entry) => {
+                let loading_task = async move {
+                    let loaded_blob = loading_fn().await?;
+                    Ok(Some(loaded_blob))
+                };
+                let task = loading_task.boxed();
+                entry.insert(BlobState::Loading { task });
+                Ok(())
             }
-        };
-
-        // Now the lock on `loaded_blobs` is released, and we can await the loading future.
-        new_blob
-            .get_loaded_or_try_loading(loading_fn)
-            .expect("We just created a new blob in the LoadingOrLoaded state, so this should always return Some")
-            .await?
-            .async_drop()
-            .await?;
-        Ok(())
-    }
-
-    /// If the blob is LoadedBlob::LoadingOrLoaded, this will return the loaded blob.
-    /// If the blob is LoadedBlob::{LoadedAndWaitingForRemoval,RemovalInProgress}, this will return None.
-    /// If the blob doesn't exist in the map, this will create a new entry for it and trigger loading
-    pub async fn get_loaded_or_try_loading<F, E>(
-        &self,
-        blob_id: BlobId,
-        loading_fn: impl FnOnce() -> F + Send,
-    ) -> Result<AsyncDropGuard<AsyncDropOption<AsyncDropArc<FsBlob<'a, B>>>>, E>
-    where
-        F: Future<Output = Result<AsyncDropGuard<AsyncDropOption<FsBlob<'a, B>>>, E>> + Send,
-        E: Send,
-    {
-        let entry = {
-            let mut loaded_blobs = self.loaded_blobs.lock().unwrap();
-            match loaded_blobs.entry(blob_id) {
-                Entry::Occupied(entry) => AsyncDropArc::clone(entry.get()),
-                Entry::Vacant(entry) => {
-                    let new_blob = AsyncDropArc::new(LoadedBlob::new_loading());
-                    entry.insert(AsyncDropArc::clone(&new_blob));
-                    new_blob
-                }
-            }
-        };
-
-        // Now the lock on `loaded_blobs` is released, and we can await the loading future.
-        entry
-            .get_loaded_or_try_loading(loading_fn)
-            .expect("We just created a new blob in the LoadingOrLoaded state, so this should always return Some")
-            .await
-    }
-
-    pub async fn unload_if_refcount_zero<'s>(&'s self, blob_id: BlobId) -> Result<()>
-    where
-        's: 'a,
-    {
-        let to_drop = {
-            let mut loaded_blobs = self.loaded_blobs.lock().unwrap();
-            match loaded_blobs.entry(blob_id) {
-                Entry::Occupied(mut entry) => {
-                    if entry.get_mut().can_be_pruned() {
-                        // If the blob can be pruned, we remove it from the map and return it for dropping.
-                        let loaded_blob = entry.remove();
-                        Some(loaded_blob)
-                    } else {
-                        // If the blob is still in use, we don't drop it and return None.
-                        None
-                    }
-                }
-                Entry::Vacant(_) => {
-                    panic!("Can't unload a blob that is not loaded: {}", blob_id);
-                }
-            }
-        };
-
-        // Now the lock on `loaded_blobs` is released, and we can drop the blob.
-        if let Some(mut to_drop) = to_drop {
-            to_drop.async_drop().await?;
         }
-        Ok(())
+    }
+
+    pub fn get_loaded_or_insert_loading<F>(
+        &self,
+        blob_id: BlobId,
+        loading_fn: impl FnOnce() -> F + Send,
+    ) -> Result<Option<AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>>, anyhow::Error>
+    where
+        F: futures::Future<Output = anyhow::Result<Option<AsyncDropGuard<FsBlob<'a, B>>>>>
+            + Send
+            + 'static,
+    {
+        let mut blobs = self.blobs.lock().unwrap();
+        match blobs.entry(blob_id) {
+            Entry::Occupied(mut entry) => match entry.get_mut() {
+                BlobState::Loading { task } => {
+                    todo!()
+                }
+                BlobState::Loaded { blob } => Ok(Some(AsyncDropArc::clone(blob))),
+            },
+            Entry::Vacant(entry) => {
+                let task = loading_fn().boxed();
+                entry.insert(BlobState::Loading { task });
+                todo!()
+            }
+        }
     }
 }
 
@@ -144,15 +95,65 @@ where
     B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
     for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
 {
-    type Error = FsError;
+    type Error = anyhow::Error;
 
-    async fn async_drop_impl(&mut self) -> FsResult<()> {
-        let loaded_blobs = std::mem::replace(
-            &mut self.loaded_blobs,
-            Mutex::new(AsyncDropGuard::new_invalid()),
+    async fn async_drop_impl(&mut self) -> Result<(), Self::Error> {
+        let mut loading_blobs = Vec::new();
+        let mut loaded_blobs = Vec::new();
+        {
+            let mut blobs = self.blobs.lock().unwrap();
+            for (_, state) in blobs.drain() {
+                match state {
+                    BlobState::Loading { task } => {
+                        loading_blobs.push(task);
+                    }
+                    BlobState::Loaded { blob } => {
+                        loaded_blobs.push(blob);
+                    }
+                }
+            }
+        }
+        let (results1, results2) = join!(
+            for_each_unordered(loading_blobs.into_iter(), |task| async move {
+                let loaded = task.await?;
+                if let Some(mut loaded) = loaded {
+                    loaded.async_drop().await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            }),
+            for_each_unordered(loaded_blobs.into_iter(), |mut blob| async move {
+                blob.async_drop().await
+            }),
         );
-        let mut loaded_blobs = loaded_blobs.into_inner().unwrap();
-        loaded_blobs.async_drop().await?;
+        results1?;
+        results2?;
         Ok(())
+    }
+}
+
+enum BlobState<'a, B>
+where
+    B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
+    for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
+{
+    Loading {
+        // TODO No BoxFuture
+        task: BoxFuture<'a, anyhow::Result<Option<AsyncDropGuard<FsBlob<'a, B>>>>>,
+    },
+    Loaded {
+        blob: AsyncDropGuard<AsyncDropArc<FsBlob<'a, B>>>,
+    },
+}
+
+impl<'a, B> Debug for BlobState<'a, B>
+where
+    B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
+    for<'b> <B as BlobStore>::ConcreteBlob<'b>: Send,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BlobState::Loading { .. } => write!(f, "Loading"),
+            BlobState::Loaded { blob } => write!(f, "Loaded({:?})", blob),
+        }
     }
 }
