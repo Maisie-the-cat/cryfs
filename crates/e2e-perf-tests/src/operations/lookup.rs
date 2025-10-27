@@ -142,6 +142,13 @@ fn existing_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
+                blob_resize: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
                 blob_read_all: match fixture_type {
                     FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 3,
@@ -152,6 +159,13 @@ fn existing_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
                 blob_read: match fixture_type {
                     FixtureType::FuserWithInodeCache => 2,
                     FixtureType::FuserWithoutInodeCache => 4,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_write: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -169,8 +183,15 @@ fn existing_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
                     ),
                 },
                 blob_data: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 16,
+                    FixtureType::FuserWithInodeCache => 19,
                     FixtureType::FuserWithoutInodeCache => 34,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_data_mut: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -182,6 +203,13 @@ fn existing_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
                 load: match fixture_type {
                     FixtureType::FuserWithInodeCache => 2,
                     FixtureType::FuserWithoutInodeCache => 3,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                store: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -216,22 +244,36 @@ fn notexisting_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
             blobstore: BlobStoreActionCounts {
                 // TODO Check if these counts are what we'd expect
                 store_load: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 3,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
+                blob_resize: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
                 blob_read_all: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 3,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
                 blob_read: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 3,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_write: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -241,15 +283,22 @@ fn notexisting_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
             high_level: HLActionCounts {
                 // TODO Check if these counts are what we'd expect
                 store_load: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 3,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
                 blob_data: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 18,
+                    FixtureType::FuserWithInodeCache => 12,
                     FixtureType::FuserWithoutInodeCache => 27,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_data_mut: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -258,7 +307,20 @@ fn notexisting_from_nesteddir(test_driver: impl TestDriver) -> impl TestReady {
             },
             low_level: LLActionCounts {
                 // TODO Check if these counts are what we'd expect
-                load: 2,
+                load: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 2,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                store: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
                 ..LLActionCounts::ZERO
             },
         })
@@ -305,6 +367,13 @@ fn existing_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestReady
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
+                blob_resize: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
                 blob_read_all: match fixture_type {
                     FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 7,
@@ -315,6 +384,13 @@ fn existing_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestReady
                 blob_read: match fixture_type {
                     FixtureType::FuserWithInodeCache => 2,
                     FixtureType::FuserWithoutInodeCache => 8,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_write: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -332,8 +408,15 @@ fn existing_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestReady
                     ),
                 },
                 blob_data: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 16,
+                    FixtureType::FuserWithInodeCache => 19,
                     FixtureType::FuserWithoutInodeCache => 70,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_data_mut: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -345,6 +428,13 @@ fn existing_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestReady
                 load: match fixture_type {
                     FixtureType::FuserWithInodeCache => 2,
                     FixtureType::FuserWithoutInodeCache => 5,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                store: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -379,22 +469,36 @@ fn notexisting_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestRe
             blobstore: BlobStoreActionCounts {
                 // TODO Check if these counts are what we'd expect
                 store_load: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 7,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
+                blob_resize: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
                 blob_read_all: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 7,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
                 blob_read: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 7,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_write: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -404,15 +508,22 @@ fn notexisting_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestRe
             high_level: HLActionCounts {
                 // TODO Check if these counts are what we'd expect
                 store_load: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 7,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
                 },
                 blob_data: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 18,
+                    FixtureType::FuserWithInodeCache => 12,
                     FixtureType::FuserWithoutInodeCache => 63,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                blob_data_mut: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
@@ -422,8 +533,15 @@ fn notexisting_from_deeplynesteddir(test_driver: impl TestDriver) -> impl TestRe
             low_level: LLActionCounts {
                 // TODO Check if these counts are what we'd expect
                 load: match fixture_type {
-                    FixtureType::FuserWithInodeCache => 2,
+                    FixtureType::FuserWithInodeCache => 1,
                     FixtureType::FuserWithoutInodeCache => 4,
+                    FixtureType::Fusemt => unreachable!(
+                        "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
+                    ),
+                },
+                store: match fixture_type {
+                    FixtureType::FuserWithInodeCache => 1,
+                    FixtureType::FuserWithoutInodeCache => 0,
                     FixtureType::Fusemt => unreachable!(
                         "Fusemt isn't enabled for this test because it doesn't have a lookup operation"
                     ),
