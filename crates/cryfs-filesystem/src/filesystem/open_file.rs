@@ -1,10 +1,9 @@
 use async_trait::async_trait;
-use cryfs_rustfs::PathComponent;
 use futures::join;
+use std::fmt::Debug;
 use std::time::SystemTime;
-use std::{fmt::Debug, marker::PhantomData};
 
-use cryfs_blobstore::{BlobId, BlobStore};
+use cryfs_blobstore::BlobStore;
 use cryfs_rustfs::{
     FsError, FsResult, Gid, Mode, NodeAttrs, NumBytes, Uid, object_based_api::OpenFile,
 };
@@ -15,8 +14,6 @@ use cryfs_utils::{
 };
 
 use super::node_info::NodeInfo;
-use crate::filesystem::fsblobstore::DirBlob;
-use crate::filesystem::node_info::{BlobDetails, CallbackWithParentBlob};
 use crate::filesystem::{
     concurrentfsblobstore::{ConcurrentFsBlob, ConcurrentFsBlobStore},
     fsblobstore::{FileBlob, FsBlob},
@@ -87,45 +84,24 @@ where
     }
 
     async fn flush_metadata(&self) -> FsResult<()> {
-        struct Callback<B>
-        where
-            B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
-            <B as BlobStore>::ConcreteBlob: Send + Sync + AsyncDrop<Error = anyhow::Error>,
-        {
-            _phantom: PhantomData<B>,
-        }
-        impl<B> CallbackWithParentBlob<B, ()> for Callback<B>
-        where
-            B: BlobStore + AsyncDrop<Error = anyhow::Error> + Debug + Send + Sync + 'static,
-            <B as BlobStore>::ConcreteBlob: Send + Sync + AsyncDrop<Error = anyhow::Error>,
-        {
-            async fn on_is_rootdir(self, _root_blob: BlobId) -> FsResult<()> {
-                panic!("A file can't be the root dir");
-            }
-
-            async fn on_is_not_rootdir<'a, 'b, 'c>(
-                self,
-                parent_blob: &'a mut DirBlob<B>,
-                _name: &'b PathComponent,
-                _blob_details: &'c BlobDetails,
-            ) -> FsResult<()> {
-                // TODO Can we change this to a BlobStore::flush(blob_id) method because such a method can avoid loading the blob if it isn't in any cache anyway?
-                parent_blob.flush().await.map_err(|err| {
-                    log::error!("Failed to fsync parent blob: {err:?}");
-                    FsError::UnknownError
-                })?;
-                Ok(())
-            }
-        }
-        self.node_info
-            .with_parent_blob(
-                &self.blobstore,
-                Callback {
-                    _phantom: PhantomData,
-                },
-            )
-            .await?;
-
+        let parent_blob = self
+            .node_info
+            .parent_blob()
+            .expect("A file can't be the root dir, so it must have a parent blob");
+        // TODO Can we change this to a BlobStore::flush(blob_id) method because such a method can avoid loading the blob if it isn't in any cache anyway?
+        parent_blob
+            .with_lock(async |parent_blob| {
+                parent_blob
+                    .as_dir_mut()
+                    .expect("Parent dir isn't a directory")
+                    .flush()
+                    .await
+            })
+            .await
+            .map_err(|err| {
+                log::error!("Failed to fsync parent blob: {err:?}");
+                FsError::UnknownError
+            })?;
         Ok(())
     }
 
@@ -216,7 +192,7 @@ where
         let should_update_atime = size > NumBytes::from(0);
         if should_update_atime {
             self.node_info
-                .concurrently_maybe_update_access_timestamp_in_parent(&self.blobstore, async || {
+                .concurrently_maybe_update_access_timestamp_in_parent(async || {
                     self._read(offset, size).await
                 })
                 .await
@@ -230,7 +206,7 @@ where
         let should_update_mtime = data.len() > 0;
         if should_update_mtime {
             self.node_info
-                .concurrently_update_modification_timestamp_in_parent(&self.blobstore, async || {
+                .concurrently_update_modification_timestamp_in_parent(async || {
                     self._write(offset, data).await
                 })
                 .await
